@@ -16,11 +16,11 @@ from typing import Optional, List, Dict, Any
 
 from pydantic import BaseModel
 
-from fastapi import APIRouter, File, HTTPException, Query, UploadFile, Depends, status, Body, Response, BackgroundTasks
+from fastapi import APIRouter, File, HTTPException, Query, UploadFile, Depends, status, Body, Response, BackgroundTasks, Request
 
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
-from fastapi.responses import FileResponse, RedirectResponse
+from fastapi.responses import FileResponse, RedirectResponse, StreamingResponse
 
 from starlette.concurrency import run_in_threadpool
 
@@ -2809,11 +2809,92 @@ async def get_segment_tts_audio(
 
 
 
+def create_range_streaming_response(
+    file_path: Path,
+    request: Request,
+    media_type: str = "video/mp4",
+    content_disp: Optional[str] = None
+) -> Response:
+    file_size = file_path.stat().st_size
+    range_header = request.headers.get("range")
+    base_headers = {
+        "Accept-Ranges": "bytes",
+        "Cache-Control": "no-cache",
+    }
+    if content_disp:
+        base_headers["Content-Disposition"] = content_disp
+
+    if not range_header:
+        base_headers["Content-Length"] = str(file_size)
+        def file_iterator():
+            with open(file_path, "rb") as f:
+                while chunk := f.read(1024 * 512):
+                    yield chunk
+        return StreamingResponse(
+            file_iterator(),
+            status_code=200,
+            media_type=media_type,
+            headers=base_headers
+        )
+
+    match = re.match(r"bytes=(\d+)-(\d*)", range_header.strip())
+    if not match:
+        return Response(
+            status_code=416,
+            headers={
+                "Content-Range": f"bytes */{file_size}",
+                "Accept-Ranges": "bytes",
+            }
+        )
+
+    start = int(match.group(1))
+    end_str = match.group(2)
+    end = int(end_str) if end_str else file_size - 1
+
+    if start >= file_size or start > end:
+        return Response(
+            status_code=416,
+            headers={
+                "Content-Range": f"bytes */{file_size}",
+                "Accept-Ranges": "bytes",
+            }
+        )
+
+    end = min(end, file_size - 1)
+    content_length = (end - start) + 1
+
+    def range_iterator():
+        with open(file_path, "rb") as f:
+            f.seek(start)
+            bytes_left = content_length
+            while bytes_left > 0:
+                chunk_size = min(1024 * 512, bytes_left)
+                data = f.read(chunk_size)
+                if not data:
+                    break
+                bytes_left -= len(data)
+                yield data
+
+    response_headers = {
+        **base_headers,
+        "Content-Range": f"bytes {start}-{end}/{file_size}",
+        "Content-Length": str(content_length),
+    }
+    return StreamingResponse(
+        range_iterator(),
+        status_code=206,
+        media_type=media_type,
+        headers=response_headers
+    )
+
+
 @router.get("/{video_id}/audio/stream")
 
 async def stream_audio_stem(
 
     video_id: int,
+
+    request: Request,
 
     kind: str = Query("dubbed", description="'dubbed', 'vocals', 'bgm', or 'original'"),
 
@@ -2897,7 +2978,19 @@ async def stream_audio_stem(
 
     
 
-    return FileResponse(file_path, media_type="audio/wav")
+    stem_path = Path(file_path)
+    safe_ascii = stem_path.name.encode("ascii", "ignore").decode("ascii").strip()
+    if not safe_ascii or safe_ascii.startswith("."):
+        safe_ascii = f"audio_{video_id}_{kind}.wav"
+    encoded_name = urllib.parse.quote(stem_path.name)
+    content_disp = f'inline; filename="{safe_ascii}"; filename*=UTF-8\'\'{encoded_name}'
+
+    return create_range_streaming_response(
+        file_path=stem_path,
+        request=request,
+        media_type="audio/wav",
+        content_disp=content_disp
+    )
 
 
 
@@ -3553,6 +3646,8 @@ async def stream_video_file(
 
     video_id: int,
 
+    request: Request,
+
     kind: str = Query("output", description="'output' or 'original'"),
 
     token: Optional[str] = Query(None, description="Optional access token for direct media streaming"),
@@ -3656,10 +3751,11 @@ async def stream_video_file(
     encoded_name = urllib.parse.quote(target_path.name)
     content_disp = f'inline; filename="{safe_ascii}"; filename*=UTF-8\'\'{encoded_name}'
 
-    return FileResponse(
-        str(target_path),
+    return create_range_streaming_response(
+        file_path=target_path,
+        request=request,
         media_type="video/mp4",
-        headers={"Accept-Ranges": "bytes", "Content-Disposition": content_disp}
+        content_disp=content_disp
     )
 
 
