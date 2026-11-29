@@ -1,19 +1,13 @@
 # app/api/video_routes.py - CLEANED with authentication
 
 import os
-
 import re
-
 import asyncio
-
 import shutil
-
 import subprocess
-
 import uuid
-
 import math
-
+import urllib.parse
 from pathlib import Path
 
 from datetime import datetime
