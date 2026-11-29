@@ -774,6 +774,8 @@ CREATE TABLE video_chat_messages (
     role VARCHAR(20) NOT NULL, -- user, assistant, system
     message TEXT NOT NULL,
     citations JSONB DEFAULT '[]'::jsonb,
+    tokens_generated INTEGER DEFAULT 0,
+    tokens_per_second NUMERIC(6,2) DEFAULT 0.0,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     CONSTRAINT fk_video_chat_messages_video

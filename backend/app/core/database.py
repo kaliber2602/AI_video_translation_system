@@ -175,6 +175,12 @@ def ensure_db_schema():
             # 7. AI model and word consumable columns
             cur.execute("ALTER TABLE ai_models ADD COLUMN IF NOT EXISTS word_cost_multiplier INTEGER NOT NULL DEFAULT 1;")
             cur.execute("ALTER TABLE user_consumable_usage ADD COLUMN IF NOT EXISTS words_used INTEGER NOT NULL DEFAULT 0;")
+
+            # 8. Video chat message telemetry columns
+            cur.execute("ALTER TABLE video_chat_messages ADD COLUMN IF NOT EXISTS tokens_generated INTEGER DEFAULT 0;")
+            cur.execute("ALTER TABLE video_chat_messages ADD COLUMN IF NOT EXISTS eval_duration_ms NUMERIC(10,2) DEFAULT 0.0;")
+            cur.execute("ALTER TABLE video_chat_messages ADD COLUMN IF NOT EXISTS tokens_per_second NUMERIC(6,2) DEFAULT 0.0;")
+            cur.execute("ALTER TABLE video_chat_messages ADD COLUMN IF NOT EXISTS model_name VARCHAR(100) DEFAULT 'qwen2.5:3b';")
             logger.info("Database schema verification and dynamic migration completed successfully.")
     except Exception as exc:
         logger.warning(f"Error checking/migrating DB schema: {exc}")
