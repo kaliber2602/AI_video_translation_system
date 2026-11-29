@@ -4366,6 +4366,8 @@ def task_dub_mux_step(
 
         resolved_sub_path = None
 
+        cand_dir = OUTPUT_DIR / f"transcript_{video_id}"
+
         if burn_subtitles:
 
             resolved_sub_path = resolve_subtitle_path(video_id, lang_clean, video.subtitle_path)
