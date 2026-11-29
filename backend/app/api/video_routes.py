@@ -3105,16 +3105,16 @@ async def download_video(
 
         
 
+    safe_ascii = target_filename.encode("ascii", "ignore").decode("ascii").strip()
+    if not safe_ascii or safe_ascii.startswith("."):
+        safe_ascii = f"artifact_{video_id}"
+    encoded_name = urllib.parse.quote(target_filename)
+    content_disp = f'attachment; filename="{safe_ascii}"; filename*=UTF-8\'\'{encoded_name}'
+
     return FileResponse(
-
         str(target_path),
-
         media_type="application/octet-stream",
-
-        filename=target_filename,
-
-        headers={"Content-Disposition": f'attachment; filename="{target_filename}"'}
-
+        headers={"Content-Disposition": content_disp}
     )
 
 
@@ -3654,19 +3654,18 @@ async def stream_video_file(
 
 
     if not target_path or not target_path.exists():
-
         raise HTTPException(404, "Requested video file not found on disk or storage")
-
         
+    safe_ascii = target_path.name.encode("ascii", "ignore").decode("ascii").strip()
+    if not safe_ascii or safe_ascii.startswith("."):
+        safe_ascii = f"video_{video_id}.mp4"
+    encoded_name = urllib.parse.quote(target_path.name)
+    content_disp = f'inline; filename="{safe_ascii}"; filename*=UTF-8\'\'{encoded_name}'
 
     return FileResponse(
-
         str(target_path),
-
         media_type="video/mp4",
-
-        headers={"Accept-Ranges": "bytes", "Content-Disposition": f'inline; filename="{target_path.name}"'}
-
+        headers={"Accept-Ranges": "bytes", "Content-Disposition": content_disp}
     )
 
 
@@ -14099,18 +14098,13 @@ def export_video_summary_docx(
 
         encoded_filename = urllib.parse.quote(filename)
 
+        safe_ascii = filename.encode("ascii", "ignore").decode("ascii").strip() or f"transcript_{video_id}.docx"
         return Response(
-
             content=docx_bytes,
-
             media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-
             headers={
-
-                "Content-Disposition": f'attachment; filename="{filename}"; filename*=UTF-8\'\'{encoded_filename}'
-
+                "Content-Disposition": f'attachment; filename="{safe_ascii}"; filename*=UTF-8\'\'{encoded_filename}'
             }
-
         )
 
     except ValueError as e:
