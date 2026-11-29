@@ -10484,6 +10484,8 @@ async def get_tts(
 
     language: str,
 
+    request: Request,
+
     preview: bool = Query(False, description="Get preview audio"),
 
     db: Session = Depends(get_db),
@@ -10600,24 +10602,17 @@ async def get_tts(
 
             
 
-            return FileResponse(
+            safe_ascii = tts_path.name.encode("ascii", "ignore").decode("ascii").strip()
+            if not safe_ascii or safe_ascii.startswith("."):
+                safe_ascii = f"tts_{language}_preview.wav"
+            encoded_name = urllib.parse.quote(tts_path.name)
+            content_disp = f'inline; filename="{safe_ascii}"; filename*=UTF-8\'\'{encoded_name}'
 
-                str(tts_path),
-
+            return create_range_streaming_response(
+                file_path=tts_path,
+                request=request,
                 media_type="audio/wav",
-
-                filename=f"tts_{language}_preview.wav",
-
-                headers={
-
-                    "Content-Disposition": f"inline; filename=tts_{language}_preview.wav",
-
-                    "Accept-Ranges": "bytes",
-
-                    "Cache-Control": "no-cache",
-
-                }
-
+                content_disp=content_disp
             )
 
         
