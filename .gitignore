@@ -14,5 +14,16 @@ __pycache__/
 node_modules/
 dist/
 .env
+.env.*
+!.env.example
+!.env.production.example
 tts-model-cache
 backend/tmp/
+
+# Reports & Benchmark Artifacts
+Reports-stuff/
+benchmark/reports/
+benchmark/generate_deploy_empirical_charts.py
+benchmark/run_deploy_concurrency_random_40.py
+benchmark/run_deploy_concurrency_scaling.py
+benchmark/update_deploy_empirical_reports.py

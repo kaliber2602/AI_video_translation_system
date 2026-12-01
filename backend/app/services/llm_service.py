@@ -186,35 +186,29 @@ class OllamaLocalProvider(BaseLLMProvider):
         self._last_check_time = 0.0
         self._cached_available = False
 
-    def is_available(self, model_name: Optional[str] = None) -> bool:
-        import time
-        now = time.time()
-        # Cache check for 15 seconds to avoid repetitive socket probing
-        if now - self._last_check_time < 15.0 and not self._cached_available:
-            return False
-
-        check_model = (model_name or self.model or "").lower().strip()
+    def get_available_models(self) -> List[str]:
         candidates = [self.base_url]
         if "localhost" not in self.base_url and "127.0.0.1" not in self.base_url:
             candidates.append("http://localhost:11434")
-
         for candidate_url in candidates:
             try:
                 req = urllib.request.Request(f"{candidate_url}/api/tags", headers={"User-Agent": "VidNova"})
-                with urllib.request.urlopen(req, timeout=0.4) as resp:
+                with urllib.request.urlopen(req, timeout=1.0) as resp:
                     if resp.status == 200:
                         data = json.loads(resp.read().decode("utf-8"))
-                        model_names = [m.get("name", "").lower() for m in data.get("models", [])]
-                        if not check_model or any(check_model in m for m in model_names):
-                            self.base_url = candidate_url
-                            self._cached_available = True
-                            self._last_check_time = now
-                            return True
+                        return [m.get("name", "") for m in data.get("models", []) if m.get("name")]
             except Exception:
                 continue
-        self._cached_available = False
-        self._last_check_time = now
-        return False
+        return []
+
+    def is_available(self, model_name: Optional[str] = None) -> bool:
+        check_model = (model_name or self.model or "").lower().strip()
+        models = [m.lower() for m in self.get_available_models()]
+        if not models:
+            return False
+        if not check_model:
+            return True
+        return any(check_model in m for m in models)
 
     def generate_response(
         self,
@@ -541,25 +535,20 @@ class LLMService:
                 return ans.strip()
 
         # 4. Try Ollama Local
-        actual_model = "qwen2.5:3b"
+        installed_models = self.ollama.get_available_models()
+        candidate_models = []
         if model_name:
-            m_lower = model_name.lower().strip()
-            if "llama" in m_lower:
-                actual_model = "llama3.2:3b"
-            elif "qwen" in m_lower:
-                actual_model = "qwen2.5:3b"
-            else:
-                actual_model = model_name.strip()
+            candidate_models.append(model_name.strip())
+        candidate_models.extend(["qwen2.5:1.5b", "qwen2.5:3b", "qwen2.5:latest", "llama3.2:3b", "llama3.2:1b", "llama3:latest"])
+        # Append whatever else is installed
+        for inst in installed_models:
+            if inst not in candidate_models:
+                candidate_models.append(inst)
 
-        if self.ollama.is_available(actual_model):
-            ans = self.ollama.generate_response(prompt=user_prompt, system_prompt=system_prompt, model_name=actual_model)
-            if ans and len(ans.strip()) > 15:
-                return ans.strip()
-
-        # Fallback to alternative local models
-        for alt_m in ["llama3.2:3b", "qwen2.5:3b"]:
-            if alt_m != actual_model and self.ollama.is_available(alt_m):
-                ans = self.ollama.generate_response(prompt=user_prompt, system_prompt=system_prompt, model_name=alt_m)
+        for candidate_m in candidate_models:
+            if self.ollama.is_available(candidate_m):
+                logger.info(f"[LLMService] Generating answer via Ollama model '{candidate_m}'")
+                ans = self.ollama.generate_response(prompt=user_prompt, system_prompt=system_prompt, model_name=candidate_m)
                 if ans and len(ans.strip()) > 15:
                     return ans.strip()
 
