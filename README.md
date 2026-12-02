@@ -58,7 +58,7 @@ Hệ thống AI xử lý, dịch thuật và lồng tiếng video đa ngôn ng�
 
 ### Bước 1: Clone mã nguồn
 ```bash
-git clone https://github.com/<your-username>/AI_video_translation_system.git
+git clone https://github.com/kaliber2602/AI_video_translation_system.git
 cd AI_video_translation_system
 ```
 

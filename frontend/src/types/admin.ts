@@ -13,11 +13,54 @@ export interface DiskUsageInfo {
   percent_used: number;
 }
 
+export interface GpuStatusInfo {
+  available: boolean;
+  device_name?: string;
+  total_memory_mb?: number;
+  used_memory_mb?: number;
+  free_memory_mb?: number;
+  memory_percent?: number;
+  temperature_c?: number;
+  gpu_utilization_percent?: number;
+  power_watts?: number;
+}
+
+export interface ChatbotStatusInfo {
+  ollama_online: boolean;
+  ollama_url: string;
+  models_available: string[];
+  active_model: string;
+  faiss_ready: boolean;
+  faiss_indexed_projects: number;
+  total_chat_messages: number;
+  status: "healthy" | "warning" | "offline";
+  message?: string;
+  last_tokens_per_second?: number;
+  total_tokens_generated?: number;
+  total_inference_requests?: number;
+  avg_tokens_per_second?: number;
+}
+
+export interface CeleryQueueInfo {
+  queue_name: string;
+  depth: number;
+}
+
+export interface CeleryInterventionOverview {
+  connected_workers: string[];
+  queues: CeleryQueueInfo[];
+  total_queued: number;
+  total_active: number;
+  stuck_jobs_count: number;
+}
+
 export interface SystemHealthResponse {
   overall_status: "healthy" | "warning" | "critical";
   services: ServiceStatus[];
   cpu_percent?: number;
   memory_percent?: number;
+  gpu_status?: GpuStatusInfo;
+  chatbot_status?: ChatbotStatusInfo;
   disk_usage: DiskUsageInfo[];
   checked_at: string;
 }
@@ -251,4 +294,103 @@ export interface PaginatedResult<T> {
   total: number;
   limit: number;
   offset: number;
+}
+
+
+// =========================================================
+// Benchmark & Performance Metrics (Kế hoạch 3)
+// =========================================================
+
+export interface HardwareMetrics {
+  cpu_percent: number;
+  cpu_count: number;
+  ram_used_gb: number;
+  ram_total_gb: number;
+  ram_percent: number;
+  gpu_available: boolean;
+  gpu_name?: string | null;
+  vram_used_mb?: number | null;
+  vram_total_mb?: number | null;
+  vram_percent?: number | null;
+  vram_free_mb?: number | null;
+}
+
+export interface ThroughputMetrics {
+  stt_rtf: number;
+  stt_speed_multiplier: number;
+  stt_seconds_per_sec: number;
+  translation_words_per_sec: number;
+  tts_chars_per_sec: number;
+  avg_pipeline_duration_sec: number;
+  total_completed_jobs: number;
+}
+
+export interface CapacityLimitMetrics {
+  vram_total_mb: number;
+  vram_used_mb: number;
+  vram_free_mb: number;
+  vram_per_concurrent_job_mb: number;
+  max_safe_concurrent_tasks: number;
+  current_running_tasks: number;
+  cuda_oom_risk_level: 'SAFE' | 'MODERATE' | 'HIGH' | 'CRITICAL' | string;
+  recommendation: string;
+}
+
+export interface ConcurrentScenario {
+  scenario_name: string;
+  concurrent_videos: number;
+  cpu_percent: number;
+  ram_used_gb: number;
+  vram_used_mb: number;
+  vram_percent: number;
+  stt_rtf: number;
+  trans_words_per_sec: number;
+  avg_latency_sec: number;
+  oom_risk: string;
+  status: 'optimal' | 'warning' | 'danger' | string;
+}
+
+export interface PipelineStageResource {
+  stage_key: string;
+  stage_name: string;
+  cpu_percent: number;
+  ram_gb: number;
+  vram_gb: number;
+  avg_duration_sec: number;
+  description: string;
+}
+
+export interface LatencyVsUsersPoint {
+  concurrent_users: number;
+  p50_latency_sec: number;
+  p95_latency_sec: number;
+  max_latency_sec: number;
+  throughput_req_min: number;
+  error_rate_pct: number;
+}
+
+export interface TelemetryHistoryPoint {
+  timestamp: string;
+  cpu_percent: number;
+  ram_percent: number;
+  ram_used_gb: number;
+  vram_percent?: number | null;
+  vram_used_mb?: number | null;
+}
+
+export interface BenchmarkDashboardResponse {
+  hardware: HardwareMetrics;
+  throughput: ThroughputMetrics;
+  capacity: CapacityLimitMetrics;
+  concurrency_matrix: ConcurrentScenario[];
+  pipeline_stages: PipelineStageResource[];
+  latency_curve: LatencyVsUsersPoint[];
+  telemetry_history?: TelemetryHistoryPoint[];
+  timestamp: string;
+}
+
+export interface RunBenchmarkProbeResponse {
+  success: boolean;
+  message: string;
+  sampled_metrics: BenchmarkDashboardResponse;
 }

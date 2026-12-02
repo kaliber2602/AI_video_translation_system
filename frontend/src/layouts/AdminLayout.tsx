@@ -19,7 +19,6 @@ import {
   ShieldCheck,
   Sun,
   Users,
-  Wrench,
   X,
 } from "lucide-react";
 
@@ -90,6 +89,11 @@ export default function AdminLayout() {
       icon: Cpu,
     },
     {
+      path: "/admin/benchmark",
+      label: t("admin:nav.benchmark", "Đo lường & Benchmark"),
+      icon: Activity,
+    },
+    {
       path: "/admin/models",
       label: t("admin:nav.models"),
       icon: Layers,
@@ -113,11 +117,6 @@ export default function AdminLayout() {
       path: "/admin/contacts",
       label: t("admin:nav.contacts"),
       icon: Mail,
-    },
-    {
-      path: "/admin/tools",
-      label: t("admin:nav.tools"),
-      icon: Wrench,
     },
   ];
 

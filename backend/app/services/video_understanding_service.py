@@ -808,55 +808,18 @@ class VideoUnderstandingService:
 
         if llm_reply:
             reply = llm_reply
-        elif is_summary_intent:
-            # High-quality structured heuristic summary when LLM is unavailable
-            chapters = self.get_chapters(video_id)
-            if chapters:
-                ch_lines = "\n".join([
-                    f"- [{_format_timestamp(ch.get('start_time', 0.0))}]: {ch.get('title', 'Phân đoạn')} - {ch.get('summary', '')}"
-                    for ch in chapters
-                ])
-                reply = (
-                    f"Tổng kết nội dung video **{video_title}** (thời lượng {_format_timestamp(duration_sec)}):\n\n"
-                    f"{ch_lines}\n\n"
-                    f"Bạn có thể nhấp vào các mốc thời gian trên để tua đến từng phần nội dung tương ứng."
-                )
-            elif citations:
-                snippets_formatted = "\n".join(
-                    [f"- [{c['timestamp_formatted']}]: \"{c['text']}\"" for c in citations[:4]]
-                )
-                reply = (
-                    f"Tổng hợp các ý nổi bật trong video **{video_title}**:\n\n"
-                    f"{snippets_formatted}\n\n"
-                    f"Nhấn vào các mốc thời gian để xem trực tiếp phân đoạn trong video."
-                )
-            else:
-                reply = (
-                    f"Video **{video_title}** có thời lượng {_format_timestamp(duration_sec)}. "
-                    f"Chưa ghi nhận đủ câu thoại rõ ràng để tổng kết chi tiết. Bạn có thể kiểm tra danh sách phụ đề của video."
-                )
         elif citations:
-            best = citations[0]
-            best_ts = best["timestamp_formatted"]
-            if len(citations) == 1:
-                reply = (
-                    f"Dựa trên nội dung video, thông tin bạn cần được đề cập tại mốc thời gian [{best_ts}]:\n\n"
-                    f"> \"{best['text']}\"\n\n"
-                    f"Bạn có thể nhấn vào mốc [{best_ts}] để xem trực tiếp đoạn này trong trình phát."
-                )
-            else:
-                snippets_formatted = "\n".join(
-                    [f"- [{c['timestamp_formatted']}]: \"{c['text']}\"" for c in citations[:3]]
-                )
-                reply = (
-                    f"Dựa trên nội dung video, tôi tìm thấy các đoạn liên quan đến câu hỏi của bạn:\n\n"
-                    f"{snippets_formatted}\n\n"
-                    f"Trong đó, phân đoạn rõ ràng nhất nằm ở [{best_ts}]. Nhấn vào các mốc thời gian trên để tua đến phân cảnh tương ứng."
-                )
+            from app.services.llm_service import SmartContextReasoningEngine
+            reply = SmartContextReasoningEngine.synthesize_answer(
+                question=message.strip(),
+                video_title=video_title,
+                citations=citations,
+                detected_lang="vi",
+                tone=tone,
+            )
         else:
-            # General summary or fallback when exact keywords are not spoken
             reply = (
-                f"Tôi đã rà soát toàn bộ bản ghi giọng nói của video **{video_title}** (thời lượng {_format_timestamp(duration_sec)}), "
+                f"Tôi đã rà soát toàn bộ lời thoại của video **{video_title}** (thời lượng {_format_timestamp(duration_sec)}), "
                 f"tuy nhiên chưa tìm thấy câu thoại nào đề cập trực tiếp đến nội dung bạn vừa hỏi. "
                 f"Bạn có thể thử tìm kiếm với các từ khóa ngắn gọn hơn hoặc xem danh sách Chapters của video."
             )
@@ -875,12 +838,30 @@ class VideoUnderstandingService:
         self.db.add(user_record)
         self.db.commit()
 
+        # Capture telemetry metrics from last inference
+        tokens_gen = 0
+        eval_ms = 0.0
+        tps = 0.0
+        model_used = model_name or "qwen2.5:3b"
+        try:
+            from app.services.llm_service import get_chatbot_speed_stats
+            c_stats = get_chatbot_speed_stats()
+            tokens_gen = c_stats.get("last_eval_count", 0)
+            eval_ms = c_stats.get("last_eval_duration_ms", 0.0)
+            tps = c_stats.get("last_tokens_per_second", 0.0)
+        except Exception:
+            pass
+
         asst_record = VideoChatMessage(
             video_id=video_id,
             user_id=user_id,
             role="assistant",
             message=reply,
             citations=citations,
+            tokens_generated=tokens_gen,
+            eval_duration_ms=eval_ms,
+            tokens_per_second=tps,
+            model_name=model_used,
             created_at=now,
         )
         self.db.add(asst_record)
@@ -894,6 +875,10 @@ class VideoUnderstandingService:
             "message": reply,
             "reply": reply,
             "citations": citations,
+            "tokens_generated": tokens_gen,
+            "eval_duration_ms": eval_ms,
+            "tokens_per_second": tps,
+            "model_name": model_used,
             "created_at": now.isoformat(),
         }
 
@@ -967,33 +952,13 @@ class VideoUnderstandingService:
             if llm_reply:
                 reply = llm_reply
             else:
-                best = citations[0]
-                best_vtitle = clean_media_title(best.get("video_title"))
-                best_ts = best.get("timestamp_formatted", "00:00")
-
-                # Group citations by video to eliminate repetitive filenames
-                grouped_by_video: Dict[str, List[Dict[str, Any]]] = {}
-                for c in citations:
-                    vt = clean_media_title(c.get("video_title"))
-                    if vt not in grouped_by_video:
-                        grouped_by_video[vt] = []
-                    grouped_by_video[vt].append(c)
-
-                # Format clean hierarchial summary
-                blocks = []
-                for vname, vcitations in grouped_by_video.items():
-                    c_lines = []
-                    for c in vcitations[:3]:
-                        trans_note = f" (Dịch: \"{c['translated_text']}\")" if c.get("translated_text") else ""
-                        c_lines.append(f"  - [{c['timestamp_formatted']}]: \"{c['text']}\"{trans_note}")
-                    blocks.append(f"Video {vname}:\n" + "\n".join(c_lines))
-
-                snippets_formatted = "\n\n".join(blocks)
-                reply = (
-                    f"Trong không gian làm việc {project_name}, tôi tìm thấy các nội dung liên quan:\n\n"
-                    f"{snippets_formatted}\n\n"
-                    f"Đoạn phù hợp nhất nằm ở video {best_vtitle} tại mốc [{best_ts}]. "
-                    f"Bạn có thể nhấn vào mốc thời gian để xem chi tiết."
+                from app.services.llm_service import SmartContextReasoningEngine
+                reply = SmartContextReasoningEngine.synthesize_answer(
+                    question=message.strip(),
+                    video_title=f"Dự án {project_name}",
+                    citations=citations,
+                    detected_lang="vi",
+                    tone=tone,
                 )
         else:
             reply = (
@@ -1134,40 +1099,13 @@ class VideoUnderstandingService:
             if llm_reply:
                 reply = llm_reply
             else:
-                best = citations[0]
-                best_pname = best.get("project_name") or "Dự án"
-                best_vtitle = clean_media_title(best.get("video_title"))
-                best_ts = best.get("timestamp_formatted", "00:00")
-
-                # Hierarchical grouping: Project -> Video -> Citations
-                grouped: Dict[str, Dict[str, List[Dict[str, Any]]]] = {}
-                for c in citations:
-                    pname = c.get("project_name") or "Dự án"
-                    vtitle = clean_media_title(c.get("video_title"))
-                    if pname not in grouped:
-                        grouped[pname] = {}
-                    if vtitle not in grouped[pname]:
-                        grouped[pname][vtitle] = []
-                    grouped[pname][vtitle].append(c)
-
-                # Format clean hierarchical representation
-                proj_blocks = []
-                for pname, vids in grouped.items():
-                    vid_blocks = []
-                    for vtitle, vcitations in vids.items():
-                        c_lines = []
-                        for c in vcitations[:3]:
-                            trans_note = f" (Dịch: \"{c['translated_text']}\")" if c.get("translated_text") else ""
-                            c_lines.append(f"    - [{c['timestamp_formatted']}]: \"{c['text']}\"{trans_note}")
-                        vid_blocks.append(f"  Video {vtitle}:\n" + "\n".join(c_lines))
-                    proj_blocks.append(f"Dự án {pname}:\n" + "\n".join(vid_blocks))
-
-                snippets_formatted = "\n\n".join(proj_blocks)
-                reply = (
-                    f"Dựa trên rà soát các video trong Workspace của bạn:\n\n"
-                    f"{snippets_formatted}\n\n"
-                    f"Nội dung phù hợp nhất thuộc dự án {best_pname} (video {best_vtitle}) tại mốc [{best_ts}]. "
-                    f"Bạn có thể nhấn vào mốc thời gian để xem chi tiết video."
+                from app.services.llm_service import SmartContextReasoningEngine
+                reply = SmartContextReasoningEngine.synthesize_answer(
+                    question=message.strip(),
+                    video_title="Workspace",
+                    citations=citations,
+                    detected_lang="vi",
+                    tone=tone,
                 )
         else:
             reply = (
@@ -1183,6 +1121,54 @@ class VideoUnderstandingService:
             "citations": citations,
             "created_at": now.isoformat(),
         }
+
+    def explain_term(
+        self,
+        video_id: int,
+        term: str,
+        timestamp: Optional[float] = None,
+        user_id: Optional[int] = None,
+    ) -> Dict[str, Any]:
+        """
+        Specialized LLM Concept & Terminology Explanation:
+        Extracts relevant video dialogue chunks containing or surrounding `term`,
+        optionally prioritizing the segment closest to `timestamp`,
+        and synthesizes a comprehensive educational explanation of the term in context.
+        """
+        clean_term = (term or "").strip()
+        if not clean_term:
+            return {"term": "", "explanation": "Vui lòng nhập thuật ngữ cần giải thích.", "citations": []}
+
+        video = self.db.query(Video).filter(Video.id == video_id).first()
+        if not video:
+            try:
+                from sqlalchemy import text
+                video = self.db.execute(text("SELECT id, title, duration FROM videos WHERE id = :vid"), {"vid": video_id}).mappings().first()
+            except Exception:
+                pass
+        if not video:
+            return {"term": clean_term, "explanation": "Không tìm thấy video.", "citations": []}
+
+        video_title = clean_media_title(video.title if hasattr(video, "title") else video.get("title", ""))
+
+        # Search transcript chunks around the term
+        candidates = self.search_transcript(video_id=video_id, query=clean_term, limit=10)
+
+        # If a timestamp is given (e.g. user clicked on a subtitle at 00:15), prioritize segments closest to it
+        if timestamp is not None and candidates:
+            candidates.sort(key=lambda c: abs(c.get("start_time", 0.0) - timestamp))
+
+        from app.services.llm_service import LLMService
+        llm = LLMService()
+        result = llm.explain_definition_in_context(
+            term=clean_term,
+            video_title=video_title,
+            citations=candidates[:4],
+            target_lang="vi",
+        )
+        result["video_id"] = video_id
+        return result
+
 
 
 

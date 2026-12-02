@@ -187,6 +187,12 @@ class StorageManager:
 
     def _record_failure(self, error: Exception):
         with self.lock:
+            # Do NOT trip circuit breaker on missing-object status codes (404, NoSuchKey, 403 AccessDenied when ListBucket restricted)
+            if ClientError and isinstance(error, ClientError):
+                code = str(error.response.get("Error", {}).get("Code", ""))
+                status_code = error.response.get("ResponseMetadata", {}).get("HTTPStatusCode")
+                if code in ("404", "NoSuchKey", "403", "AccessDenied") or status_code in (404, 403):
+                    return
             self.failure_count += 1
             self.last_failure_time = time.time()
             logger.warning(f"[StorageManager] S3 operation failed ({self.failure_count}/{self.failure_threshold}): {error}")
